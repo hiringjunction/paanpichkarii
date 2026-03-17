@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Paan Pichkari Master</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+body { margin: 0; overflow: hidden; background-color: #1a1a1a; touch-action: none; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+.ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+.interactive { pointer-events: auto; }
+.desi-border { border: 4px solid #d97706; border-radius: 12px; box-shadow: 0 0 15px rgba(217, 119, 6, 0.5); }
+@keyframes floatUp {
+0% { opacity: 1; transform: translateY(0) scale(1); }
+100% { opacity: 0; transform: translateY(-30px) scale(1.5); }
+}
+@keyframes pulse-combo {
+0%, 100% { transform: scale(1); }
+50% { transform: scale(1.15); }
+}
+.floating-score { position: absolute; color: #fbbf24; font-weight: bold; font-size: 1.5rem; text-shadow: 2px 2px 0 #000; animation: floatUp 1s ease-out forwards; pointer-events: none; z-index: 50; }
+.combo-badge { animation: pulse-combo 0.4s ease-in-out; }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<div id="ui-container" class="ui-layer flex flex-col justify-between p-4">
+<div id="hud" class="flex justify-between items-start hidden">
+<div class="bg-black/70 backdrop-blur-sm text-white px-6 py-3 rounded-xl desi-border">
+<p class="text-sm text-amber-500 font-bold uppercase tracking-wider">Score</p>
+<p id="scoreDisplay" class="text-4xl font-black">0</p>
+</div>
+<div class="bg-black/70 backdrop-blur-sm text-white px-6 py-3 rounded-xl desi-border text-center">
+<p class="text-sm text-amber-500 font-bold uppercase tracking-wider">Time Left</p>
+<p id="timeDisplay" class="text-4xl font-black text-red-400">60</p>
+</div>
+</div>
+<div id="comboBox" class="hidden fixed bottom-6 left-1/2 transform -translate-x-1/2 bg-black/70 backdrop-blur-sm text-white px-8 py-4 rounded-xl desi-border text-center">
+<p class="text-4xl font-black text-red-400" id="comboDisplay">x2 COMBO!</p>
+</div>
+<div id="startScreen" class="absolute inset-0 flex items-center justify-center interactive bg-black/80 backdrop-blur-sm z-50">
+<div class="bg-slate-900 desi-border p-8 max-w-lg w-full text-center text-white mx-4">
+<h1 class="text-5xl font-black text-red-600 mb-2" style="text-shadow: 2px 2px 0px #fff, -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff;">PAAN PICHKARI</h1>
+<h2 class="text-xl text-amber-500 font-bold mb-6">Balcony Sniper Edition</h2>
+<div class="text-left bg-black/50 p-4 rounded-lg mb-6 text-sm sm:text-base text-gray-300">
+<p class="mb-2"><strong>Context:</strong> You are an uncle on a 3rd-floor balcony. The street is busy.</p>
+<ul class="list-disc pl-5 space-y-2 mb-2">
+<li><strong>Aim and Click/Tap</strong> to spit paan!</li>
+<li><strong>Targets:</strong> Pedestrians = 10 pts, Animals = 15 pts, Police = -20 pts!</li>
+<li><strong>Combo Hits:</strong> Hit 2+ targets in 2 seconds for multiplier!</li>
+<li>You have <strong>60 seconds</strong> to paint the town red.</li>
+</ul>
+</div>
+<button id="startBtn" class="w-full bg-red-600 hover:bg-red-500 text-white font-bold py-4 px-8 rounded-lg text-2xl transition-transform transform hover:scale-105 active:scale-95 shadow-lg shadow-red-600/50">START SPITTING!</button>
+</div>
+</div>
+<div id="gameOverScreen" class="absolute inset-0 flex items-center justify-center interactive bg-black/90 backdrop-blur-md z-50 hidden">
+<div class="bg-slate-900 desi-border p-8 max-w-lg w-full text-center text-white mx-4">
+<h2 class="text-4xl font-black text-amber-500 mb-2">TIME'S UP!</h2>
+<p class="text-gray-400 mb-6">The municipal corporation has arrived.</p>
+<div class="bg-black/50 p-6 rounded-lg mb-6">
+<p class="text-sm text-gray-400 uppercase tracking-widest mb-1">Total Damage</p>
+<p id="finalScore" class="text-6xl font-black text-red-500 mb-2">0</p>
+<p id="rankText" class="text-xl font-bold text-amber-400"></p>
+</div>
+<button id="restartBtn" class="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-4 px-8 rounded-lg text-xl transition-transform transform hover:scale-105 active:scale-95 shadow-lg shadow-amber-600/50">PLAY AGAIN</button>
+</div>
+</div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const startScreen = document.getElementById('startScreen');
+const gameOverScreen = document.getElementById('gameOverScreen');
+const hud = document.getElementById('hud');
+const scoreDisplay = document.getElementById('scoreDisplay');
+const timeDisplay = document.getElementById('timeDisplay');
+const comboDisplay = document.getElementById('comboDisplay');
+const finalScore = document.getElementById('finalScore');
+const rankText = document.getElementById('rankText');
+const startBtn = document.getElementById('startBtn');
+const restartBtn = document.getElementById('restartBtn');
+const uiContainer = document.getElementById('ui-container');
+const comboBox = document.getElementById('comboBox');
+
+// Game State
+let score = 0;
+let timeLeft = 60;
+let isPlaying = false;
+let gameLoopId;
+let timerId;
+
+// Combo System
+let comboCount = 0;
+let lastHitTime = 0;
+const COMBO_WINDOW = 2000; // 2 seconds
+
+// Uncle State
+let uncleState = 'idle'; // idle, aiming, firing, celebrating
+let uncleStateTime = 0;
+
+// Screen Shake
+let shakeAmount = 0;
+
+// Entities
+let targets = [];
+let projectiles = [];
+let splats = [];
+let floatingTexts = [];
+let canvasFloatingTexts = []; // For Hindi exclamations drawn on canvas
+let particles = [];
+
+// Config
+const PAAN_COLOR = 'rgba(180, 20, 30, 0.85)';
+const PAAN_SPLAT_BASE_RADIUS = 15;
+const FLIGHT_TIME_MS = 600;
+
+// Audio Context
+let audioCtx;
+function initAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+}
+
+function playSpitSound() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+
+  // White noise for spit
+  const noise = audioCtx.createBufferSource();
+  const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.08, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < buffer.length; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  noise.buffer = buffer;
+
+  const noiseGain = audioCtx.createGain();
+  noise.connect(noiseGain);
+  noiseGain.connect(audioCtx.destination);
+  noiseGain.gain.setValueAtTime(0.3, now);
+  noiseGain.gain.exponentialRampToValueAtTime(0.05, now + 0.08);
+  noise.start(now);
+
+  // Low thump
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(80, now);
+  osc.frequency.exponentialRampToValueAtTime(30, now + 0.1);
+  gain.gain.setValueAtTime(0.2, now);
+  gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+  osc.start(now);
+  osc.stop(now + 0.1);
+}
+
+function playHitSound() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+
+  // Rising-falling oscillator (disgusted sound)
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(300, now);
+  osc.frequency.exponentialRampToValueAtTime(150, now + 0.15);
+  osc.frequency.exponentialRampToValueAtTime(80, now + 0.3);
+  gain.gain.setValueAtTime(0.5, now);
+  gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+  osc.start(now);
+  osc.stop(now + 0.3);
+
+  // Hindi speech exclamation
+  const utterance = new SpeechSynthesisUtterance();
+  const exclamations = ['Arre!', 'Hai Ram!', 'Chhee chhee!', 'Besharam!', 'Arrey!'];
+  utterance.text = exclamations[Math.floor(Math.random() * exclamations.length)];
+  utterance.rate = 1.5;
+  utterance.pitch = 1.2;
+  utterance.volume = 0.6;
+  try {
+    speechSynthesis.cancel();
+    speechSynthesis.speak(utterance);
+  } catch (e) {}
+}
+
+function playMissSound() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.type = 'square';
+  osc.frequency.setValueAtTime(60, now);
+  osc.frequency.exponentialRampToValueAtTime(20, now + 0.12);
+  gain.gain.setValueAtTime(0.3, now);
+  gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+  osc.start(now);
+  osc.stop(now + 0.12);
+}
+
+// Resize Canvas
+function resizeCanvas() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// Target Types
+const targetTypes = [
+  { id: 'man', emoji: '👨🏽‍💼', points: 10, speedMultiplier: 1.0, isAnimal: false, size: 55, isPolice: false },
+  { id: 'woman', emoji: '👩🏽‍🦱', points: 10, speedMultiplier: 0.8, isAnimal: false, size: 55, isPolice: false },
+  { id: 'student', emoji: '🎒', points: 10, speedMultiplier: 1.2, isAnimal: false, size: 50, isPolice: false },
+  { id: 'cow', emoji: '🐄', points: 15, speedMultiplier: 0.3, isAnimal: true, size: 75, isPolice: false },
+  { id: 'dog', emoji: '🐕', points: 15, speedMultiplier: 1.4, isAnimal: true, size: 50, isPolice: false },
+  { id: 'taxi', emoji: '🚕', points: 10, speedMultiplier: 0.9, isAnimal: false, size: 60, isPolice: false },
+  { id: 'bike', emoji: '🏍️', points: 15, speedMultiplier: 1.6, isAnimal: false, size: 55, isPolice: false },
+  { id: 'police', emoji: '👮🏽', points: -20, speedMultiplier: 1.1, isAnimal: false, size: 55, isPolice: true }
+];
+
+// Input Handling
+let mouseX = canvas.width / 2;
+let mouseY = canvas.height / 2;
+
+function handleMove(e) {
+  if (e.touches) {
+    mouseX = e.touches[0].clientX;
+    mouseY = e.touches[0].clientY;
+  } else {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  }
+  if (isPlaying) {
+    uncleState = 'aiming';
+    uncleStateTime = performance.now();
+  }
+}
+
+function handleFire(e) {
+  if (!isPlaying) return;
+  handleMove(e);
+  if (mouseY < 150) return;
+
+  playSpitSound();
+  uncleState = 'firing';
+  uncleStateTime = performance.now();
+
+  const startX = canvas.width / 2;
+  const startY = -50;
+  projectiles.push({
+    startX: startX,
+    startY: startY,
+    targetX: mouseX,
+    targetY: mouseY,
+    startTime: performance.now(),
+    duration: FLIGHT_TIME_MS,
+    trail: []
+  });
+}
+
+window.addEventListener('mousemove', handleMove);
+window.addEventListener('touchmove', handleMove);
+window.addEventListener('mousedown', handleFire);
+window.addEventListener('touchstart', (e) => { handleFire(e); });
+
+// Game Mechanics
+function spawnTarget() {
+  if (!isPlaying) return;
+
+  // Weighted random: police spawns less frequently
+  let type;
+  const rand = Math.random();
+  if (rand < 0.15) {
+    type = targetTypes.find(t => t.isPolice);
+  } else {
+    const nonPolice = targetTypes.filter(t => !t.isPolice);
+    type = nonPolice[Math.floor(Math.random() * nonPolice.length)];
+  }
+
+  const minStreetY = 200;
+  const y = minStreetY + Math.random() * (canvas.height - minStreetY - 50);
+
+  // Animals and vehicles always move left-to-right; pedestrians can move both ways
+  let direction;
+  if (type.isAnimal || type.id === 'taxi' || type.id === 'bike') {
+    direction = 1; // Animals/vehicles always move left-to-right
+  } else {
+    direction = Math.random() > 0.5 ? 1 : -1; // Pedestrians move randomly
+  }
+  const x = direction === 1 ? -100 : canvas.width + 100;
+
+  const baseSpeed = (canvas.width / 800) * 1.5;
+  const speed = (baseSpeed + Math.random() * baseSpeed) * type.speedMultiplier;
+
+  targets.push({
+    ...type,
+    x: x,
+    y: y,
+    direction: direction,
+    speed: speed,
+    hit: false,
+    hitTimer: 0
+  });
+
+  const spawnRate = Math.max(400, timeLeft * 20);
+  setTimeout(spawnTarget, spawnRate + Math.random() * 500);
+}
+
+function spawnFloatingScore(x, y, amount) {
+  const el = document.createElement('div');
+  el.className = 'floating-score';
+  el.textContent = `+${amount}`;
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  uiContainer.appendChild(el);
+  setTimeout(() => { if(el.parentNode) el.parentNode.removeChild(el); }, 1000);
+}
+
+function spawnCanvasFloatingText(x, y, text) {
+  canvasFloatingTexts.push({
+    x: x,
+    y: y,
+    text: text,
+    startTime: performance.now(),
+    duration: 1000
+  });
+}
+
+function createSplat(x, y, isHit) {
+  const randomSeed = Math.random();
+  splats.push({
+    x: x, y: y,
+    radius: isHit ? PAAN_SPLAT_BASE_RADIUS * 1.8 : PAAN_SPLAT_BASE_RADIUS,
+    isHit: isHit,
+    randomSeed: randomSeed,
+    drops: Array.from({length: isHit ? 12 : 6}).map(() => ({
+      offsetX: (Math.random() - 0.5) * 40,
+      offsetY: (Math.random() - 0.5) * 40,
+      radius: Math.random() * 10 + 2
+    })),
+    timestamp: performance.now()
+  });
+
+  if (isHit) {
+    shakeAmount = 8;
+    // Particles
+    for (let i = 0; i < 8; i++) {
+      const angle = (Math.PI * 2 * i) / 8;
+      particles.push({
+        x: x,
+        y: y,
+        vx: Math.cos(angle) * (3 + Math.random() * 3),
+        vy: Math.sin(angle) * (3 + Math.random() * 3) - 2,
+        life: 1,
+        size: 4 + Math.random() * 3
+      });
+    }
+  }
+}
+
+function checkCollisions(px, py) {
+  let hitSomething = false;
+  targets.sort((a, b) => b.y - a.y);
+
+  for (let i = 0; i < targets.length; i++) {
+    let t = targets[i];
+    if (t.hit) continue;
+
+    const dx = px - t.x;
+    const dy = py - t.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+
+    if (distance < t.size * 0.7) {
+      t.hit = true;
+      t.hitTimer = performance.now();
+      t.speed = t.speed * 2.5;
+
+      // Combo logic
+      const now = performance.now();
+      if (now - lastHitTime < COMBO_WINDOW) {
+        comboCount++;
+      } else {
+        comboCount = 1;
+      }
+      lastHitTime = now;
+
+      const multiplier = 1 + Math.floor((comboCount - 1) / 2);
+      const points = t.points * multiplier;
+      score += points;
+      scoreDisplay.textContent = score;
+
+      // Update combo display
+      if (comboCount > 1) {
+        comboDisplay.textContent = `x${multiplier} COMBO!`;
+        comboBox.classList.remove('hidden');
+        comboBox.classList.add('combo-badge');
+        setTimeout(() => comboBox.classList.remove('combo-badge'), 400);
+      }
+
+      scoreDisplay.classList.add('text-red-500', 'scale-125');
+      setTimeout(() => scoreDisplay.classList.remove('text-red-500', 'scale-125'), 200);
+
+      spawnFloatingScore(px, py, points);
+
+      if (t.isPolice) {
+        spawnCanvasFloatingText(px, py - 30, 'BUSTED!');
+      } else if (points > 10) {
+        spawnCanvasFloatingText(px, py - 30, 'NICE!');
+      } else {
+        spawnCanvasFloatingText(px, py - 30, 'HIT!');
+      }
+
+      hitSomething = true;
+      break;
+    }
+  }
+
+  createSplat(px, py, hitSomething);
+  if (hitSomething) {
+    playHitSound();
+    uncleState = 'celebrating';
+    uncleStateTime = performance.now();
+  } else {
+    playMissSound();
+  }
+}
+
+// Draw Functions
+function drawBackground() {
+  // Sky gradient
+  const skyGradient = ctx.createLinearGradient(0, 0, 0, canvas.height * 0.3);
+  skyGradient.addColorStop(0, '#FFB366');
+  skyGradient.addColorStop(1, '#87CEEB');
+  ctx.fillStyle = skyGradient;
+  ctx.fillRect(0, 0, canvas.width, canvas.height * 0.3);
+
+  // Buildings (background)
+  ctx.fillStyle = '#D2691E';
+  ctx.fillRect(0, canvas.height * 0.2, canvas.width * 0.3, canvas.height * 0.25);
+  ctx.fillStyle = '#8B4513';
+  ctx.fillRect(canvas.width * 0.7, canvas.height * 0.2, canvas.width * 0.3, canvas.height * 0.25);
+
+  // Shop signs
+  ctx.fillStyle = '#fff';
+  ctx.font = '12px Arial';
+  ctx.fillText('पान भण्डार', 20, canvas.height * 0.32);
+  ctx.fillText('चाय', canvas.width - 60, canvas.height * 0.32);
+
+  // Pavement
+  ctx.fillStyle = '#A9A9A9';
+  ctx.fillRect(0, canvas.height * 0.45, canvas.width, 40);
+
+  // Cracks
+  ctx.strokeStyle = '#999';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < canvas.width; i += 80) {
+    ctx.beginPath();
+    ctx.moveTo(i, canvas.height * 0.45);
+    ctx.lineTo(i + 40, canvas.height * 0.485);
+    ctx.stroke();
+  }
+
+  // Street
+  ctx.fillStyle = '#4a4a4a';
+  ctx.fillRect(0, canvas.height * 0.45, canvas.width, canvas.height);
+
+  // Road markings
+  ctx.strokeStyle = '#FFFF00';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([30, 30]);
+  ctx.beginPath();
+  ctx.moveTo(0, canvas.height * 0.62);
+  ctx.lineTo(canvas.width, canvas.height * 0.62);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Existing paan stains
+  ctx.fillStyle = 'rgba(180, 20, 30, 0.15)';
+  ctx.beginPath();
+  ctx.arc(canvas.width * 0.25, canvas.height * 0.7, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(canvas.width * 0.75, canvas.height * 0.55, 15, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Balcony gradient overlay
+  const balconyGradient = ctx.createLinearGradient(0, 0, 0, 150);
+  balconyGradient.addColorStop(0, 'rgba(30, 41, 59, 0.6)');
+  balconyGradient.addColorStop(1, 'rgba(30, 41, 59, 0)');
+  ctx.fillStyle = balconyGradient;
+  ctx.fillRect(0, 0, canvas.width, 150);
+
+  // Balcony railing
+  ctx.fillStyle = '#1C1C1C';
+  ctx.fillRect(0, 100, canvas.width, 20);
+
+  // Railing pillars
+  for(let i = 30; i < canvas.width; i += 80) {
+    ctx.fillRect(i, 40, 12, 100);
+  }
+
+  // Potted plant on balcony
+  ctx.fillStyle = '#8B4513';
+  ctx.fillRect(canvas.width * 0.9 - 20, 50, 40, 30);
+  ctx.fillStyle = '#228B22';
+  ctx.beginPath();
+  ctx.arc(canvas.width * 0.9, 40, 18, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawUncle(timestamp) {
+  const centerX = Math.round(canvas.width / 2);
+  const balconyY = 80;
+
+  // Update uncle state timing
+  if (uncleState === 'firing' && timestamp - uncleStateTime > 300) {
+    uncleState = 'idle';
+  }
+  if (uncleState === 'celebrating' && timestamp - uncleStateTime > 400) {
+    uncleState = 'idle';
+  }
+
+  // Head bob animation
+  const bobOffset = Math.round(Math.sin(timestamp / 300) * 3);
+
+  // Cheek puff
+  let cheekPuffAmount = 0;
+  if (uncleState === 'aiming') {
+    cheekPuffAmount = 8;
+  } else if (uncleState === 'firing') {
+    const fireProgress = (timestamp - uncleStateTime) / 300;
+    cheekPuffAmount = Math.sin(fireProgress * Math.PI) * 12;
+  }
+
+  // Head
+  ctx.fillStyle = '#E8C4A0';
+  ctx.beginPath();
+  ctx.arc(centerX, balconyY + bobOffset, 38, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Mustache
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.ellipse(centerX - 15, balconyY + 5 + bobOffset, 12, 8, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(centerX + 15, balconyY + 5 + bobOffset, 12, 8, 0.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eyes
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(centerX - 12, balconyY - 8 + bobOffset, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(centerX + 12, balconyY - 8 + bobOffset, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Pupils
+  ctx.fillStyle = '#000';
+  const pupilOffsetX = (mouseX - centerX) * 0.02;
+  ctx.beginPath();
+  ctx.arc(centerX - 12 + pupilOffsetX, balconyY - 8 + bobOffset, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(centerX + 12 + pupilOffsetX, balconyY - 8 + bobOffset, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Paan-stained teeth smile
+  ctx.fillStyle = '#8B0000';
+  ctx.fillRect(centerX - 20, balconyY + 15 + bobOffset, 40, 10);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(centerX - 18, balconyY + 17 + bobOffset, 8, 6);
+  ctx.fillRect(centerX - 5, balconyY + 17 + bobOffset, 8, 6);
+  ctx.fillRect(centerX + 8, balconyY + 17 + bobOffset, 8, 6);
+
+  // Cheeks with puff
+  ctx.fillStyle = 'rgba(255, 100, 100, 0.3)';
+  ctx.beginPath();
+  ctx.arc(centerX - 28 - cheekPuffAmount, balconyY + bobOffset, 8 + cheekPuffAmount, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(centerX + 28 + cheekPuffAmount, balconyY + bobOffset, 8 + cheekPuffAmount, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Kurta (shirt)
+  ctx.fillStyle = '#FFF';
+  ctx.fillRect(centerX - 45, balconyY + 35 + bobOffset, 90, 60);
+
+  // Pot belly button
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.arc(centerX, balconyY + 65 + bobOffset, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Arms
+  ctx.strokeStyle = '#D2B48C';
+  ctx.lineWidth = 12;
+
+  if (uncleState === 'celebrating') {
+    const celebrateProgress = (timestamp - uncleStateTime) / 400;
+    const armAngle = Math.sin(celebrateProgress * Math.PI * 2) * 0.3;
+    // Left arm up
+    ctx.beginPath();
+    ctx.moveTo(centerX - 45, balconyY + 45 + bobOffset);
+    ctx.lineTo(centerX - 70, balconyY - 20 + bobOffset + Math.sin(armAngle) * 20);
+    ctx.stroke();
+    // Right arm up
+    ctx.beginPath();
+    ctx.moveTo(centerX + 45, balconyY + 45 + bobOffset);
+    ctx.lineTo(centerX + 70, balconyY - 20 + bobOffset + Math.sin(armAngle) * 20);
+    ctx.stroke();
+  } else {
+    // Normal arms
+    ctx.beginPath();
+    ctx.moveTo(centerX - 45, balconyY + 45 + bobOffset);
+    ctx.lineTo(centerX - 70, balconyY + 70 + bobOffset);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(centerX + 45, balconyY + 45 + bobOffset);
+    ctx.lineTo(centerX + 70, balconyY + 70 + bobOffset);
+    ctx.stroke();
+  }
+}
+
+function drawSplats() {
+  const now = performance.now();
+  for (let i = splats.length - 1; i >= 0; i--) {
+    const s = splats[i];
+    const age = now - s.timestamp;
+    let alpha = 0.85;
+    if (age > 10000) alpha = Math.max(0, 0.85 - (age - 10000) / 2000);
+    if (alpha <= 0) {
+      splats.splice(i, 1);
+      continue;
+    }
+
+    ctx.fillStyle = `rgba(180, 20, 30, ${alpha})`;
+
+    // Irregular splat shape
+    ctx.beginPath();
+    const segments = 16;
+    for (let seg = 0; seg < segments; seg++) {
+      const angle = (seg / segments) * Math.PI * 2;
+      const variance = 0.7 + Math.sin(s.randomSeed * 1000 + seg) * 0.3;
+      const x = s.x + Math.cos(angle) * s.radius * variance;
+      const y = s.y + Math.sin(angle) * s.radius * variance;
+      if (seg === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Droplets
+    s.drops.forEach(d => {
+      ctx.beginPath();
+      ctx.arc(s.x + d.offsetX, s.y + d.offsetY, d.radius, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+}
+
+function drawTargets() {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (let i = targets.length - 1; i >= 0; i--) {
+    let t = targets[i];
+    ctx.font = `${t.size}px Arial`;
+
+    if (t.hit) {
+      ctx.fillStyle = PAAN_COLOR;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, t.size/2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillText('🤬', t.x, t.y);
+    } else {
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath();
+      ctx.ellipse(t.x, t.y + t.size/2 - 5, t.size/2, t.size/6, 0, 0, Math.PI*2);
+      ctx.fill();
+
+      // Emoji - flip to face direction of movement
+      ctx.save();
+      // Animals/vehicles (always direction=1) flip right; pedestrians vary
+      if ((t.isAnimal || t.id === 'taxi' || t.id === 'bike') && t.direction === 1) {
+        // Flip right-moving animals to face right
+        ctx.translate(t.x, t.y);
+        ctx.scale(-1, 1);
+        ctx.fillText(t.emoji, 0, 0);
+      } else if (t.direction === -1) {
+        // Flip left-moving pedestrians to face left
+        ctx.translate(t.x, t.y);
+        ctx.scale(-1, 1);
+        ctx.fillText(t.emoji, 0, 0);
+      } else {
+        ctx.fillText(t.emoji, t.x, t.y);
+      }
+      ctx.restore();
+
+      // Point badge
+      ctx.font = 'bold 14px Arial';
+      const badgeY = t.y - t.size/2 - 15;
+      const badgeColor = t.isPolice ? '#FF4444' : (t.points === 15 ? '#FF9900' : '#FFFF00');
+      ctx.fillStyle = badgeColor;
+
+      // Pill shape
+      ctx.beginPath();
+      ctx.roundRect(t.x - 28, badgeY - 12, 56, 24, 12);
+      ctx.fill();
+
+      ctx.fillStyle = '#000';
+      ctx.fillText(`${t.points > 0 ? '+' : ''}${t.points} pts`, t.x, badgeY);
+    }
+  }
+}
+
+function drawProjectiles(now) {
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    let p = projectiles[i];
+    let elapsed = now - p.startTime;
+    let progress = Math.min(1, elapsed / p.duration);
+
+    let currentX = p.startX + (p.targetX - p.startX) * progress;
+    let linearY = p.startY + (p.targetY - p.startY) * progress;
+    let arcOffset = Math.sin(progress * Math.PI) * -150;
+    let currentY = linearY + arcOffset;
+    let scale = 3 - (progress * 2);
+
+    // Trail
+    p.trail.push({x: currentX, y: currentY, scale: scale, time: now});
+    if (p.trail.length > 5) p.trail.shift();
+
+    // Draw trail
+    ctx.fillStyle = PAAN_COLOR;
+    for (let j = 0; j < p.trail.length; j++) {
+      const t = p.trail[j];
+      const fade = 1 - (j / p.trail.length);
+      ctx.globalAlpha = fade * 0.5;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, 5 * t.scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Main projectile (teardrop)
+    ctx.fillStyle = PAAN_COLOR;
+    ctx.beginPath();
+    ctx.arc(currentX, currentY, 8 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (progress >= 1) {
+      checkCollisions(p.targetX, p.targetY);
+      projectiles.splice(i, 1);
+    }
+  }
+}
+
+function drawParticles() {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.vy += 0.2; // gravity
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life -= 0.02;
+
+    if (p.life <= 0) {
+      particles.splice(i, 1);
+      continue;
+    }
+
+    ctx.fillStyle = `rgba(180, 20, 30, ${p.life * 0.8})`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawCanvasFloatingTexts() {
+  const now = performance.now();
+  for (let i = canvasFloatingTexts.length - 1; i >= 0; i--) {
+    const t = canvasFloatingTexts[i];
+    const age = now - t.startTime;
+    const progress = age / t.duration;
+
+    if (progress >= 1) {
+      canvasFloatingTexts.splice(i, 1);
+      continue;
+    }
+
+    const opacity = 1 - progress;
+    const offsetY = progress * 40;
+
+    ctx.font = 'bold 24px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = `rgba(0, 0, 0, ${opacity})`;
+    ctx.lineWidth = 3;
+    ctx.strokeText(t.text, t.x, t.y - offsetY);
+    ctx.fillStyle = `rgba(255, 255, 255, ${opacity})`;
+    ctx.fillText(t.text, t.x, t.y - offsetY);
+  }
+}
+
+function drawCrosshair() {
+  if (mouseY < 150) return;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(mouseX, mouseY, 15, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(mouseX - 20, mouseY);
+  ctx.lineTo(mouseX + 20, mouseY);
+  ctx.moveTo(mouseX, mouseY - 20);
+  ctx.lineTo(mouseX, mouseY + 20);
+  ctx.stroke();
+
+  // Prediction line
+  ctx.strokeStyle = 'rgba(255, 0, 0, 0.15)';
+  ctx.setLineDash([5, 5]);
+  ctx.beginPath();
+  ctx.moveTo(canvas.width/2, -50);
+  ctx.lineTo(mouseX, mouseY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+// Main Loop
+function update() {
+  if (!isPlaying) return;
+
+  // Reset combo if window expired
+  if (performance.now() - lastHitTime > COMBO_WINDOW && comboCount > 0) {
+    comboBox.classList.add('hidden');
+    comboCount = 0;
+  }
+
+  // Update shake
+  if (shakeAmount > 0) {
+    shakeAmount *= 0.85;
+  }
+
+  for (let i = targets.length - 1; i >= 0; i--) {
+    let t = targets[i];
+    t.x += (t.speed * t.direction);
+
+    if (!t.hit) {
+      t.y += Math.sin(performance.now() / 150 + t.x) * 0.5;
+    }
+
+    if (t.x < -150 || t.x > canvas.width + 150) {
+      targets.splice(i, 1);
+    }
+  }
+}
+
+function loop(timestamp) {
+  update();
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Screen shake
+  if (shakeAmount > 0) {
+    const shakeX = (Math.random() - 0.5) * shakeAmount;
+    const shakeY = (Math.random() - 0.5) * shakeAmount;
+    ctx.translate(shakeX, shakeY);
+  }
+
+  drawBackground();
+  drawSplats();
+  drawTargets();
+  drawProjectiles(timestamp);
+  drawParticles();
+  drawCanvasFloatingTexts();
+  drawUncle(timestamp);
+
+  if(isPlaying) drawCrosshair();
+
+  ctx.resetTransform();
+
+  if (isPlaying) {
+    gameLoopId = requestAnimationFrame(loop);
+  }
+}
+
+// Game Flow
+function startGame() {
+  initAudio();
+  score = 0;
+  timeLeft = 60;
+  comboCount = 0;
+  targets = [];
+  projectiles = [];
+  splats = [];
+  particles = [];
+  canvasFloatingTexts = [];
+  isPlaying = true;
+  scoreDisplay.textContent = score;
+  timeDisplay.textContent = timeLeft;
+  comboBox.classList.add('hidden');
+  timeDisplay.classList.remove('text-red-600', 'animate-pulse');
+  startScreen.classList.add('hidden');
+  gameOverScreen.classList.add('hidden');
+  hud.classList.remove('hidden');
+
+  timerId = setInterval(() => {
+    timeLeft--;
+    timeDisplay.textContent = timeLeft;
+    if (timeLeft <= 10) {
+      timeDisplay.classList.add('text-red-600', 'animate-pulse');
+    }
+    if (timeLeft <= 0) {
+      endGame();
+    }
+  }, 1000);
+
+  spawnTarget();
+  gameLoopId = requestAnimationFrame(loop);
+}
+
+function endGame() {
+  isPlaying = false;
+  clearInterval(timerId);
+  cancelAnimationFrame(gameLoopId);
+  hud.classList.add('hidden');
+  gameOverScreen.classList.remove('hidden');
+  finalScore.textContent = score;
+
+  let rank = "";
+  if (score > 1000) rank = "Legendary Panwari 👑";
+  else if (score > 600) rank = "Master Spitter 🎯";
+  else if (score > 300) rank = "Casual Chewer 🍃";
+  else rank = "Needs More Supari 🤷🏽‍♂️";
+  rankText.textContent = `Rank: ${rank}`;
+}
+
+startBtn.addEventListener('click', startGame);
+restartBtn.addEventListener('click', startGame);
+
+drawBackground();
+</script>
+</body>
+</html>
